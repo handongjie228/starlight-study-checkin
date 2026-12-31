@@ -1,0 +1,49 @@
+:root {
+  /* Core Palette — 星光粉蓝手绘岛屿风 */
+  --bg-canvas: #FFFDF9;
+  --bg-surface: #FFFFFF;
+  --bg-tint-star: #F5F4FF;
+  --bg-tint-blush: #FFF4F9;
+  --bg-tint-mint: #F0FBF6;
+  --bg-tint-gold: #FFF9E6;
+
+  --ink-primary: #2E2B4F;
+  --ink-secondary: #5F5B82;
+  --ink-muted: #8B87AB;
+
+  --brand-periwinkle: #8FA8FF;
+  --brand-lilac: #B69BFF;
+  --brand-blush: #FFA8CF;
+  --brand-indigo: #3E447A;
+
+  --accent-gold: #FFD875;
+  --accent-mint: #7BD8B8;
+  --accent-coral: #FF8E9E;
+
+  --gradient-starlight: linear-gradient(135deg, #8FA8FF 0%, #B69BFF 52%, #FFA8CF 100%);
+  --gradient-soft-sky: linear-gradient(180deg, #F5F4FF 0%, #FFFDF9 100%);
+  --gradient-lantern: linear-gradient(135deg, #FFF3D1 0%, #FFE4EC 100%);
+
+  /* Hand-drawn Borders & Shadows */
+  --border-ink: 2px solid var(--ink-primary);
+  --border-soft: 1.5px solid rgba(46, 43, 79, 0.14);
+  --radius-sketch: 22px 18px 24px 19px;
+  --radius-pill: 999px;
+  --radius-sm: 14px;
+  --shadow-sketch: 0 5px 0 rgba(46, 43, 79, 0.09);
+  --shadow-star: 0 10px 26px rgba(143, 168, 255, 0.24);
+  --shadow-hover: 0 8px 20px rgba(62, 68, 122, 0.14);
+
+  /* Typography */
+  --font-sans: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-en: 'Nunito', 'Quicksand', 'Segoe UI', system-ui, -apple-system, sans-serif;
+
+  /* Layout & Safe Areas */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --nav-mobile-height: 66px;
+  --sidebar-width: 232px;
+  --content-max-width: 1020px;
+}

@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Build & test temp output
+dist/
+coverage/
+.tmp-test/
+
+# Secrets & local env
+.env
+.env.*
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

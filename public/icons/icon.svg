@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="starGrad" x1="80" y1="64" x2="432" y2="448" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8FA8FF" />
+      <stop offset="52%" stop-color="#B69BFF" />
+      <stop offset="100%" stop-color="#FFA8CF" />
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="192" y1="160" x2="320" y2="340" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE89E" />
+      <stop offset="100%" stop-color="#FFD875" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#FFFDF9" />
+  <circle cx="256" cy="264" r="184" fill="url(#starGrad)" opacity="0.22" />
+  <!-- Cute cat ears silhouette -->
+  <path d="M138 228 L156 120 L218 176 Z" fill="#FFA8CF" stroke="#2E2B4F" stroke-width="10" stroke-linejoin="round" />
+  <path d="M374 228 L356 120 L294 176 Z" fill="#8FA8FF" stroke="#2E2B4F" stroke-width="10" stroke-linejoin="round" />
+  <path d="M156 206 L166 148 L202 180 Z" fill="#FFFDF9" opacity="0.7" />
+  <path d="M356 206 L346 148 L310 180 Z" fill="#FFFDF9" opacity="0.7" />
+  <!-- Star badge face circle -->
+  <circle cx="256" cy="272" r="134" fill="#F5F4FF" stroke="#2E2B4F" stroke-width="10" />
+  <!-- Center 4-point starlight emblem -->
+  <path d="M256 178 L278 242 L342 264 L278 286 L256 350 L234 286 L170 264 L234 242 Z" fill="url(#goldGrad)" stroke="#2E2B4F" stroke-width="8" stroke-linejoin="round" />
+  <!-- Mint checkmark arc -->
+  <circle cx="348" cy="356" r="46" fill="#7BD8B8" stroke="#2E2B4F" stroke-width="8" />
+  <path d="M328 356 L342 370 L370 342" stroke="#2E2B4F" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Twinkles -->
+  <circle cx="132" cy="322" r="10" fill="#FFA8CF" />
+  <circle cx="388" cy="200" r="8" fill="#FFD875" />
+</svg>

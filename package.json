@@ -1,0 +1,20 @@
+{
+  "name": "starlight-study-checkin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "星光五线打卡 PWA · 高等数学/线代/CET-6/WPS/3.5年英语口语陪伴式每日打卡应用",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173",
+    "typecheck": "tsc --noEmit",
+    "test": "node -e \"const fs=require('node:fs'),cp=require('node:child_process'); fs.rmSync('.tmp-test',{recursive:true,force:true}); try { cp.execSync('tsc -p tsconfig.test.json',{stdio:'inherit'}); const files=[...fs.globSync('.tmp-test/tests/unit/**/*.test.js'),...fs.globSync('.tmp-test/tests/integration/**/*.test.js')]; if(files.length===0){ throw new Error('No unit or integration test files found'); } cp.execFileSync(process.execPath,['--test',...files],{stdio:'inherit'}); } finally { fs.rmSync('.tmp-test',{recursive:true,force:true}); }\"",
+    "test:e2e": "node tests/e2e/run-e2e.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "playwright": "^1.52.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}
