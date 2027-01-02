@@ -2,12 +2,16 @@ import './ui/theme/tokens.css';
 import './ui/theme/global.css';
 
 import type { NavTab, StarlightAppState } from './types/state';
-import { cleanupCompanionTimer } from './ui/components/CompanionCard';
+import {
+  cleanupCompanionTimer,
+  renderCompanionCard,
+  syncCompanionTimerFromClock,
+} from './ui/components/CompanionCard';
 import { renderNavShell } from './ui/components/NavShell';
 import { appStore, escapeHtml, type AppSnapshot } from './ui/state/appStore';
 import { renderCalendarView } from './ui/views/CalendarView';
 import { renderGrowthView } from './ui/views/GrowthView';
-import { renderSettingsView } from './ui/views/SettingsView';
+import { renderSettingsView, resetSettingsConfirmState } from './ui/views/SettingsView';
 import { renderTodayView } from './ui/views/TodayView';
 
 function triggerSparkleBurst(layer: HTMLElement): void {
@@ -68,14 +72,42 @@ function bootstrap(): void {
     const stateChanged = snap.state !== lastState || snap.companionBounceNonce !== lastBounceNonce;
     if (!stateChanged) return;
 
+    // Fast path: tapping companion only updates companion slot without wiping TodayView form inputs/focus
+    const isCompanionTapOnly =
+      lastNav === 'today' &&
+      snap.state.activeNav === 'today' &&
+      lastState !== null &&
+      snap.companionBounceNonce !== lastBounceNonce &&
+      snap.state.selectedDate === lastState.selectedDate &&
+      snap.state.modePreference === lastState.modePreference &&
+      snap.state.checkIns === lastState.checkIns;
+
+    if (isCompanionTapOnly) {
+      lastState = snap.state;
+      lastBounceNonce = snap.companionBounceNonce;
+      const companionSlot = mainEl.querySelector<HTMLElement>('[data-slot="companion"]');
+      if (companionSlot) {
+        activeCleanup = renderCompanionCard(companionSlot, snap);
+        return;
+      }
+    }
+
     const leavingToday = lastNav === 'today' && snap.state.activeNav !== 'today';
+    const leavingSettings = lastNav === 'settings' && snap.state.activeNav !== 'settings';
+    if (leavingSettings) {
+      resetSettingsConfirmState();
+    }
+
     if (leavingToday && activeCleanup) {
+      // Do NOT pause running focus timer when switching tabs; only detach DOM ticker
       activeCleanup();
       activeCleanup = null;
     } else {
-      // Clear any previous interval before re-rendering TodayView
       cleanupCompanionTimer(false);
     }
+
+    // Keep background focus timer synced on navigation transitions
+    syncCompanionTimerFromClock();
 
     lastState = snap.state;
     lastBounceNonce = snap.companionBounceNonce;
@@ -110,10 +142,9 @@ function bootstrap(): void {
   });
 
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
-        // Ignore service worker registration errors in unsupported/private contexts
-      });
+    // Register promptly on startup so hashed assets are precached right away on first load
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
+      // Ignore service worker registration errors in unsupported/private contexts
     });
   }
 }

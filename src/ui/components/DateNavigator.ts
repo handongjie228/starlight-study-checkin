@@ -21,6 +21,8 @@ const TAG_ICON: Record<string, string> = {
   recording_milestone: '🎙️',
 };
 
+let quickDatesExpanded = true;
+
 export function renderDateNavigator(container: HTMLElement, snap: AppSnapshot): void {
   const { plan, state } = snap;
   const isAtMin = plan.date <= PLAN_MIN_DATE;
@@ -139,7 +141,7 @@ export function renderDateNavigator(container: HTMLElement, snap: AppSnapshot): 
         </div>
       </div>
 
-      <details open>
+      <details data-quick-dates-details ${quickDatesExpanded ? 'open' : ''}>
         <summary style="cursor:pointer;font-size:0.8rem;font-weight:800;color:var(--ink-secondary);min-height:44px;display:flex;align-items:center;">
           🎯 模考日 / 护航日 / 正考与里程碑快捷直达（共 ${examMockDates.length} 项）
         </summary>
@@ -192,4 +194,10 @@ export function renderDateNavigator(container: HTMLElement, snap: AppSnapshot): 
       if (targetDate) appStore.setSelectedDate(targetDate);
     });
   });
+
+  container
+    .querySelector<HTMLDetailsElement>('[data-quick-dates-details]')
+    ?.addEventListener('toggle', (e) => {
+      quickDatesExpanded = (e.currentTarget as HTMLDetailsElement).open;
+    });
 }

@@ -31,62 +31,73 @@ export const SPEAKING_MICRO_OPTIONS: SpeakingMicroOption[] = [
   },
 ];
 
+const UNIFORM_RECORDING_PROMPT =
+  "Introduce yourself, talk about your recent life, and share one thing you're excited about. (2分钟不写草稿)";
+
 export const SPEAKING_RECORDING_MILESTONES: SpeakingRecordingMilestone[] = [
   {
     id: 1,
     label: '#1 基线',
     date: '2027-01-19',
     targetLevel: '起步留痕 (B1-)',
-    prompt: 'Introduce yourself, talk about your recent life, and share one thing you\'re excited about. (2分钟不写草稿)',
+    prompt: UNIFORM_RECORDING_PROMPT,
+    milestoneNote: '大一寒假启动：勇敢录下第 1 段 2 分钟原始对比声音！',
   },
   {
     id: 2,
     label: '#2 半年',
     date: '2027-06-27',
     targetLevel: 'B1+ (敢说顺口)',
-    prompt: '大一下收官半年同题对比录音（对比 01/19 基线，庆祝半年不断线！）',
+    prompt: UNIFORM_RECORDING_PROMPT,
+    milestoneNote: '大一下收官半年同题对比录音（对比 01/19 基线，庆祝半年不断线！）',
   },
   {
     id: 3,
     label: '#3 一年',
     date: '2027-12-31',
     targetLevel: 'B2-',
-    prompt: '大二上结束一周年同题 2 分钟录音，检验地道美式寒暄与故事时态肌肉记忆。',
+    prompt: UNIFORM_RECORDING_PROMPT,
+    milestoneNote: '大二上结束一周年同题 2 分钟录音，检验地道美式寒暄与故事时态肌肉记忆。',
   },
   {
     id: 4,
     label: '#4 一年半',
     date: '2028-06-30',
     targetLevel: 'B2 (日常自由)',
-    prompt: '大二总复盘同题 2 分钟录音，稳达 CEFR B2，脱离逐字中译英。',
+    prompt: UNIFORM_RECORDING_PROMPT,
+    milestoneNote: '大二总复盘同题 2 分钟录音，稳达 CEFR B2，脱离逐字中译英。',
   },
   {
     id: 5,
     label: '#5 两年',
     date: '2028-12-31',
     targetLevel: 'B2+',
-    prompt: '大三上结束两年同题录音，检验长段论述逻辑与礼貌反驳能力。',
+    prompt: UNIFORM_RECORDING_PROMPT,
+    milestoneNote: '大三上结束两年同题录音，检验长段论述逻辑与礼貌反驳能力。',
   },
   {
     id: 6,
     label: '#6 两年半',
     date: '2029-06-30',
     targetLevel: 'C1- (深度交流)',
-    prompt: '大三总复盘两年半同题录音，完整回听 2027.01 → 2028.06 → 2029.06 成长曲线。',
+    prompt: UNIFORM_RECORDING_PROMPT,
+    milestoneNote: '大三总复盘两年半同题录音，完整回听 2027.01 → 2028.06 → 2029.06 成长曲线。',
   },
   {
     id: 7,
     label: '#7 三年',
     date: '2029-12-31',
     targetLevel: 'C1',
-    prompt: '大四上结束三年同题录音，学术汇报与行为面试后的自然表达定型。',
+    prompt: UNIFORM_RECORDING_PROMPT,
+    milestoneNote: '大四上结束三年同题录音，学术汇报与行为面试后的自然表达定型。',
   },
   {
     id: 8,
     label: '#8 毕业',
     date: '2030-06-15',
     targetLevel: 'C1+ (母语感流畅)',
-    prompt: '毕业终极收官录音 + 5 分钟毕业演讲《My 3.5-Year English Journey》。',
+    prompt: UNIFORM_RECORDING_PROMPT,
+    milestoneNote: '毕业终极收官录音 + 5 分钟毕业演讲《My 3.5-Year English Journey》。',
   },
 ];
 

@@ -116,7 +116,7 @@ export function renderCalendarView(container: HTMLElement, snap: AppSnapshot): v
                 markers.hasRecordingMilestone ? '🎙️' : '',
               ]
                 .filter(Boolean)
-                .slice(0, 3)
+                .slice(0, 5)
                 .join('');
 
               return `

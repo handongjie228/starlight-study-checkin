@@ -166,7 +166,7 @@ function resolveMathTask(
     tags.push({ type: 'escort', subjectId, label: `${meta.shortName}护航日`, detail: escortMap[date] });
   }
   if (chapterMap[date]) {
-    const type = date === TERM1_END_DATE && subjectId === 'gaoshu' ? 'exam' : 'chapter_test';
+    const type = date === TERM1_END_DATE ? 'exam' : 'chapter_test';
     tags.push({ type, subjectId, label: `${meta.shortName}章测/节点`, detail: chapterMap[date] });
   }
 
@@ -205,6 +205,12 @@ function resolveMathTask(
       { label: '必做', value: dayCard.must },
       { label: '注意与方法', value: `${dayCard.note} ｜ 方法：${dayCard.method}` },
     ];
+    if (subjectId === 'gaoshu' && date === CET6_EXAM_DATE) {
+      fields.unshift({
+        label: '错峰提醒',
+        value: '本日与 CET-6 正式笔试（15:00–17:25）重合：若当日参加六级正考，建议将高数模拟 3 提前至 06-11 或延后至 06-13 完成！',
+      });
+    }
     if (modeOverride === 'light_guard') {
       fields.unshift({
         label: '降档护航提示',
@@ -222,7 +228,10 @@ function resolveMathTask(
       weekCode: dayCard.weekCode,
       headline: dayCard.title,
       subBadge: `${dayCard.weekCode} · ${dayCard.tag}`,
-      recommendedDuration: dayCard.duration || (subjectId === 'gaoshu' ? '60–90m' : '45–60m'),
+      recommendedDuration:
+        modeOverride === 'light_guard' && !isHoliday
+          ? '30–45m 减压保底'
+          : dayCard.duration || (subjectId === 'gaoshu' ? '60–90m' : '45–60m'),
       fields,
       specialTags: tags,
     };
@@ -261,7 +270,8 @@ function resolveMathTask(
       weekCode: weekCard.weekCode,
       headline: `${weekCard.title}（${getWeekdayLabel(date)}）`,
       subBadge: `${weekCard.weekCode} · ${weekCard.phaseTag}`,
-      recommendedDuration: todayRow.duration,
+      recommendedDuration:
+        modeOverride === 'light_guard' && !isHoliday ? '30–45m 减压保底' : todayRow.duration,
       fields,
       specialTags: tags,
     };
@@ -323,14 +333,21 @@ function resolveCet6Task(date: string, modeOverride: ModePreference): SubjectDai
     ? '10–15m 弹性'
     : rec.type === 'mock' || rec.type === 'exam'
     ? '145m（15:00–17:25）'
+    : modeOverride === 'light_guard'
+    ? '45m 减压保底档'
     : rec.type === 'winter'
     ? '90–120m'
-    : modeOverride === 'light_guard'
-    ? '45m 保底档'
     : '60–80m';
 
+  const vidLabel =
+    rec.vid === '—'
+      ? '无新视频（以练习/复盘为主）'
+      : !rec.vidDesc || rec.vidDesc.trim() === rec.vid.trim()
+      ? rec.vid
+      : `${rec.vid} · ${rec.vidDesc}`;
+
   const fields = [
-    { label: '视频索引', value: rec.vid === '—' ? '无新视频（以练习/复盘为主）' : `${rec.vid} · ${rec.vidDesc}` },
+    { label: '视频索引', value: vidLabel },
     { label: '训练任务', value: rec.task },
     { label: '闪过 3111 词汇', value: rec.vocab },
     { label: '必须产出', value: rec.out },
@@ -342,6 +359,19 @@ function resolveCet6Task(date: string, modeOverride: ModePreference): SubjectDai
     });
   }
 
+  const cet6StageLabel =
+    rec.type === 'mock'
+      ? '完整模考'
+      : rec.type === 'exam'
+      ? '正式笔试'
+      : rec.type === 'holiday'
+      ? '春节弹性'
+      : rec.type === 'review'
+      ? '复盘校准'
+      : rec.type === 'final'
+      ? '考前收口'
+      : '常规推进';
+
   return {
     subjectId: 'cet6',
     subjectName: meta.name,
@@ -351,7 +381,7 @@ function resolveCet6Task(date: string, modeOverride: ModePreference): SubjectDai
     isCompletedExam: false,
     dayIndex: rec.idx,
     headline: `D${rec.idx} · ${rec.task.slice(0, 32)}${rec.task.length > 32 ? '…' : ''}`,
-    subBadge: `D${rec.idx}/145 · ${rec.type === 'mock' ? '完整模考' : rec.type === 'exam' ? '正式笔试' : rec.type === 'holiday' ? '春节弹性' : rec.type === 'review' ? '复盘校准' : '常规推进'}`,
+    subBadge: `D${rec.idx}/145 · ${cet6StageLabel}`,
     recommendedDuration: duration,
     fields,
     specialTags: tags,
@@ -418,10 +448,10 @@ function resolveWpsTask(date: string, modeOverride: ModePreference): SubjectDail
     ? '15–20m 考前轻检'
     : rec.type === 'mock' || rec.type === 'exam'
     ? '120m（全真计时）'
+    : modeOverride === 'light_guard'
+    ? '20–25m 减压保温'
     : date < SEMESTER_START_DATE
     ? '30–50m'
-    : modeOverride === 'light_guard'
-    ? '20–25m 保温'
     : '30–40m';
 
   return {
@@ -467,7 +497,7 @@ function resolveSpeakingTask(
       type: 'recording_milestone',
       subjectId: 'speaking',
       label: `录音存档 ${recMilestone.label}`,
-      detail: `${recMilestone.targetLevel} · ${recMilestone.prompt}`,
+      detail: `${recMilestone.targetLevel} · ${recMilestone.milestoneNote ?? recMilestone.prompt}`,
     });
   }
   if (date === CHUXI_DATE || date === CHUNJIE_DATE) {
@@ -524,7 +554,7 @@ function resolveSpeakingTask(
       dayIndex: diffDays(PLAN_MIN_DATE, date) + 1,
       headline: 'Phase 1A→1B 周末衔接：整理 10–15 个地道表达',
       subBadge: '周末衔接缓冲',
-      recommendedDuration: '15m 轻松整理',
+      recommendedDuration: modeOverride === 'light_guard' ? '5m 护航微习惯' : '15m 轻松整理',
       fields: [
         {
           label: '衔接任务',
@@ -601,7 +631,7 @@ function resolveSpeakingTask(
       dayIndex: diffDays(PLAN_MIN_DATE, date) + 1,
       headline: '大一期末考后放松与 Phase 2A 过渡日',
       subBadge: '06/28–06/30 考后过渡',
-      recommendedDuration: '10–15m 自由放松',
+      recommendedDuration: modeOverride === 'light_guard' ? '5m 护航微习惯' : '10–15m 自由放松',
       fields: [
         {
           label: '今日口语任务',
@@ -713,6 +743,22 @@ export interface CalendarDayMarkers {
   hasRecordingMilestone: boolean;
 }
 
+function hasSaturdayMiniTest(week: MathWeekDetail | undefined): boolean {
+  if (!week) return false;
+  if (/小测|章测|自测/.test(week.checkpoint)) return true;
+  return week.scheduleRows.some(
+    (r) => r.weekdays.includes(5) && /小测|章测|自测|闭卷/.test(r.task)
+  );
+}
+
+function isWeeklyMathMiniTestSaturday(dateStr: string): boolean {
+  if (dateStr < SEMESTER_START_DATE || dateStr >= SPRINT_START_DATE) return false;
+  if (getWeekdayIndex(dateStr) !== 5) return false; // Saturday
+  const gw = findMathWeekCard(GAOSHU_WEEK_CARDS, dateStr);
+  const lw = findMathWeekCard(LINALG_WEEK_CARDS, dateStr);
+  return hasSaturdayMiniTest(gw) || hasSaturdayMiniTest(lw);
+}
+
 export function getCalendarDayMarkers(dateStr: string): CalendarDayMarkers {
   return {
     isHoliday: dateStr === CHUXI_DATE || dateStr === CHUNJIE_DATE,
@@ -726,9 +772,13 @@ export function getCalendarDayMarkers(dateStr: string): CalendarDayMarkers {
       dateStr === WPS_EXAM_DATE ||
       dateStr === CET6_EXAM_DATE ||
       dateStr === TERM1_END_DATE,
-    hasEscort: Boolean(LINALG_ESCORT_DATES[dateStr] || dateStr === WPS_PREP_DATE),
+    hasEscort: Boolean(
+      LINALG_ESCORT_DATES[dateStr] || dateStr === WPS_PREP_DATE || dateStr === '2027-06-11'
+    ),
     hasChapterTest: Boolean(
-      GAOSHU_CHAPTER_TESTS[dateStr] || LINALG_CHAPTER_TESTS[dateStr]
+      GAOSHU_CHAPTER_TESTS[dateStr] ||
+        LINALG_CHAPTER_TESTS[dateStr] ||
+        isWeeklyMathMiniTestSaturday(dateStr)
     ),
     hasRecordingMilestone: RECORDING_BY_DATE.has(dateStr),
   };

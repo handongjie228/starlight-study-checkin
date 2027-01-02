@@ -14,25 +14,81 @@ interface FocusTimerState {
   presetMinutes: 5 | 15 | 25;
   remainingSeconds: number;
   running: boolean;
+  endAt: number | null;
+  startedDate: string | null;
   completedPromptMinutes: number | null;
+  completedDate: string | null;
 }
 
 const focusState: FocusTimerState = {
   presetMinutes: 25,
   remainingSeconds: 25 * 60,
   running: false,
+  endAt: null,
+  startedDate: null,
   completedPromptMinutes: null,
+  completedDate: null,
 };
 
 let focusIntervalId: ReturnType<typeof setInterval> | null = null;
+let activeClockContainer: HTMLElement | null = null;
+let visibilityBound = false;
 
-export function cleanupCompanionTimer(pauseTimer = true): void {
+function finishFocusSession(): void {
+  const completedMins = focusState.presetMinutes;
+  const targetDate = focusState.startedDate ?? appStore.getSnapshot().plan.date;
+  cleanupCompanionTimer(true);
+  focusState.remainingSeconds = focusState.presetMinutes * 60;
+  focusState.completedPromptMinutes = completedMins;
+  focusState.completedDate = targetDate;
+  appStore.recordFocusSession(completedMins, undefined, targetDate);
+}
+
+/**
+ * Recompute remaining time from wall-clock `endAt` so iOS Safari lock-screen / background throttling
+ * never causes timer drift, and switching tabs keeps the countdown accurate.
+ */
+export function syncCompanionTimerFromClock(): void {
+  if (!focusState.running || focusState.endAt === null) {
+    return;
+  }
+  const remaining = Math.max(0, Math.ceil((focusState.endAt - Date.now()) / 1000));
+  focusState.remainingSeconds = remaining;
+
+  if (activeClockContainer) {
+    const clockEl = activeClockContainer.querySelector<HTMLElement>('[data-focus-clock]');
+    if (clockEl) {
+      clockEl.textContent = formatClock(remaining);
+    }
+  }
+
+  if (remaining <= 0) {
+    finishFocusSession();
+  }
+}
+
+function ensureVisibilitySyncBound(): void {
+  if (visibilityBound || typeof document === 'undefined') return;
+  visibilityBound = true;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      syncCompanionTimerFromClock();
+    }
+  });
+}
+
+export function cleanupCompanionTimer(pauseTimer = false): void {
   if (focusIntervalId !== null) {
     clearInterval(focusIntervalId);
     focusIntervalId = null;
   }
+  activeClockContainer = null;
   if (pauseTimer) {
+    if (focusState.running && focusState.endAt !== null) {
+      focusState.remainingSeconds = Math.max(0, Math.ceil((focusState.endAt - Date.now()) / 1000));
+    }
     focusState.running = false;
+    focusState.endAt = null;
   }
 }
 
@@ -51,7 +107,7 @@ function buildContextDialogue(snap: AppSnapshot): string {
   }
 
   if (focusState.running) {
-    return `⏱️ 嘘——小星正在陪你安静专注（${focusState.presetMinutes} 分钟），一步步推完眼前这一小块就超棒啦！`;
+    return `⏱️ 嘘——小星正在陪你安静专注（${focusState.presetMinutes} 分钟），切去查日历或锁屏也不会中断计时哦！`;
   }
 
   const dayRecord = state.checkIns[plan.date];
@@ -66,7 +122,8 @@ function buildContextDialogue(snap: AppSnapshot): string {
   }
 
   if (plan.date === CHUXI_DATE || plan.date === CHUNJIE_DATE) {
-    if (streak.isAnchorProtected) {
+    const selectedProtected = Boolean(dayRecord?.flexProtected && completedCount === 0);
+    if (selectedProtected || streak.isAnchorProtected) {
       return `🏮 ${plan.holidayName}连胜保护已生效！原有 ${streak.currentStreak} 天连胜稳稳不断线，快去和家人吃顿团圆饭吧～`;
     }
     return `🧧 ${plan.holidayName}快乐！今天只安排了极轻的弹性小任务；想彻底休息也可以点击下方「开启连胜保护」哦～`;
@@ -100,8 +157,10 @@ function buildContextDialogue(snap: AppSnapshot): string {
 }
 
 export function renderCompanionCard(container: HTMLElement, snap: AppSnapshot): () => void {
-  // Always clear any prior interval on re-render before potentially resuming
+  ensureVisibilitySyncBound();
+  // Always clear prior DOM interval without pausing running timer, then sync from wall clock
   cleanupCompanionTimer(false);
+  syncCompanionTimerFromClock();
 
   const { state, streak, plan } = snap;
   const levelInfo = streak.levelInfo;
@@ -112,11 +171,18 @@ export function renderCompanionCard(container: HTMLElement, snap: AppSnapshot): 
       : '已达最高星海羁绊！';
 
   const dialogueText = buildContextDialogue(snap);
-  const streakLabel = streak.isAnchorProtected
-    ? `🛡️ 春节保护中 · 连胜 ${streak.currentStreak} 天`
-    : streak.holidayBridgeActive
-    ? `🔥 连胜 ${streak.currentStreak} 天（含春节桥接）`
-    : `🔥 连胜 ${streak.currentStreak} 天`;
+  const selectedRec = state.checkIns[plan.date];
+  const isSelectedHolidayProtected =
+    (plan.date === CHUXI_DATE || plan.date === CHUNJIE_DATE) &&
+    Boolean(selectedRec?.flexProtected) &&
+    (selectedRec?.completedSubjects.length ?? 0) === 0;
+
+  const streakLabel =
+    isSelectedHolidayProtected || streak.isAnchorProtected
+      ? `🛡️ 春节保护中 · 连胜 ${streak.currentStreak} 天`
+      : streak.holidayBridgeActive
+      ? `🔥 连胜 ${streak.currentStreak} 天（含春节桥接）`
+      : `🔥 连胜 ${streak.currentStreak} 天`;
 
   const activeSubjectOptions = plan.tasks.filter((t) => !t.isCompletedExam);
 
@@ -197,7 +263,7 @@ export function renderCompanionCard(container: HTMLElement, snap: AppSnapshot): 
             >↺ 重置</button>
           </div>
           <span style="font-size:0.8rem;color:var(--ink-secondary);font-weight:700;">
-            今日专注累计：${state.checkIns[plan.date]?.focusMinutes ?? 0} 分钟
+            当日专注累计：${state.checkIns[plan.date]?.focusMinutes ?? 0} 分钟
           </span>
         </div>
 
@@ -205,7 +271,7 @@ export function renderCompanionCard(container: HTMLElement, snap: AppSnapshot): 
           focusState.completedPromptMinutes !== null
             ? `
             <div class="mode-banner" style="background:var(--bg-tint-mint);justify-content:space-between;">
-              <span>🎉 刚刚完成 <strong>${focusState.completedPromptMinutes} 分钟</strong> 专注！要顺手勾选刚才学的那一科吗？</span>
+              <span>🎉 刚刚完成 <strong>${focusState.completedPromptMinutes} 分钟</strong> 专注（记入 ${escapeHtml(focusState.completedDate ?? plan.date)}）！要顺手勾选刚才学的那一科吗？</span>
               <div style="display:flex;flex-wrap:wrap;gap:6px;">
                 ${activeSubjectOptions
                   .map(
@@ -226,6 +292,8 @@ export function renderCompanionCard(container: HTMLElement, snap: AppSnapshot): 
     </section>
   `;
 
+  activeClockContainer = container;
+
   // Bind companion tap
   container
     .querySelector<HTMLButtonElement>('[data-action="tap-companion"]')
@@ -241,7 +309,9 @@ export function renderCompanionCard(container: HTMLElement, snap: AppSnapshot): 
         cleanupCompanionTimer(true);
         focusState.presetMinutes = mins;
         focusState.remainingSeconds = mins * 60;
+        focusState.startedDate = null;
         focusState.completedPromptMinutes = null;
+        focusState.completedDate = null;
         renderCompanionCard(container, appStore.getSnapshot());
       }
     });
@@ -253,7 +323,9 @@ export function renderCompanionCard(container: HTMLElement, snap: AppSnapshot): 
     ?.addEventListener('click', () => {
       cleanupCompanionTimer(true);
       focusState.remainingSeconds = focusState.presetMinutes * 60;
+      focusState.startedDate = null;
       focusState.completedPromptMinutes = null;
+      focusState.completedDate = null;
       renderCompanionCard(container, appStore.getSnapshot());
     });
 
@@ -261,13 +333,15 @@ export function renderCompanionCard(container: HTMLElement, snap: AppSnapshot): 
   container.querySelectorAll<HTMLButtonElement>('[data-quick-complete]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const subjectId = btn.dataset.quickComplete as SubjectId | undefined;
+      const targetDate = focusState.completedDate ?? plan.date;
       focusState.completedPromptMinutes = null;
+      focusState.completedDate = null;
       if (subjectId) {
         const alreadyDone =
-          appStore.getSnapshot().state.checkIns[plan.date]?.completedSubjects.includes(subjectId) ??
+          appStore.getSnapshot().state.checkIns[targetDate]?.completedSubjects.includes(subjectId) ??
           false;
         if (!alreadyDone) {
-          appStore.toggleSubject(subjectId);
+          appStore.toggleSubject(subjectId, targetDate);
         } else {
           renderCompanionCard(container, appStore.getSnapshot());
         }
@@ -279,30 +353,27 @@ export function renderCompanionCard(container: HTMLElement, snap: AppSnapshot): 
     .querySelector<HTMLButtonElement>('[data-action="dismiss-focus-prompt"]')
     ?.addEventListener('click', () => {
       focusState.completedPromptMinutes = null;
+      focusState.completedDate = null;
       renderCompanionCard(container, appStore.getSnapshot());
     });
 
   const startTicker = () => {
     cleanupCompanionTimer(false);
+    activeClockContainer = container;
     focusState.running = true;
+    if (focusState.endAt === null) {
+      focusState.endAt = Date.now() + Math.max(1, focusState.remainingSeconds) * 1000;
+    }
+    if (!focusState.startedDate) {
+      focusState.startedDate = plan.date;
+    }
     focusIntervalId = setInterval(() => {
       if (!focusState.running) {
         cleanupCompanionTimer(true);
         return;
       }
-      focusState.remainingSeconds -= 1;
-      const clockEl = container.querySelector<HTMLElement>('[data-focus-clock]');
-      if (clockEl) {
-        clockEl.textContent = formatClock(Math.max(0, focusState.remainingSeconds));
-      }
-      if (focusState.remainingSeconds <= 0) {
-        const completedMins = focusState.presetMinutes;
-        cleanupCompanionTimer(true);
-        focusState.remainingSeconds = focusState.presetMinutes * 60;
-        focusState.completedPromptMinutes = completedMins;
-        appStore.recordFocusSession(completedMins);
-      }
-    }, 1000);
+      syncCompanionTimerFromClock();
+    }, 500);
   };
 
   if (focusState.running) {
@@ -317,12 +388,16 @@ export function renderCompanionCard(container: HTMLElement, snap: AppSnapshot): 
         renderCompanionCard(container, appStore.getSnapshot());
       } else {
         focusState.completedPromptMinutes = null;
+        focusState.completedDate = null;
+        focusState.endAt = Date.now() + Math.max(1, focusState.remainingSeconds) * 1000;
+        focusState.startedDate = plan.date;
         startTicker();
         renderCompanionCard(container, appStore.getSnapshot());
       }
     });
 
+  // Leaving TodayView clears DOM ticker ONLY — timer keeps running accurately via `endAt`
   return () => {
-    cleanupCompanionTimer(true);
+    cleanupCompanionTimer(false);
   };
 }

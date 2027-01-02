@@ -19,9 +19,10 @@ import {
   upsertRecordingLog,
 } from '../../core/storage';
 import { computeStreak } from '../../core/streak';
-import { CHUXI_DATE, CHUNJIE_DATE, PLAN_MIN_DATE } from '../../data';
+import { CHUXI_DATE, CHUNJIE_DATE, PLAN_MAX_DATE, PLAN_MIN_DATE } from '../../data';
 import type { DailyPlanBundle, ModePreference, SubjectId } from '../../types/plan';
 import type {
+  DayCheckIn,
   MockScoreRecord,
   NavTab,
   RecordingLogEntry,
@@ -49,6 +50,28 @@ const COMPANION_TAP_LINES = [
   '就算遇到选修课高峰或春节团圆，我们也有护航和连胜保护，永远不用害怕断线 🌟',
 ];
 
+/**
+ * Resolve the stable global streak anchor so browsing historical or future dates
+ * never causes the top streak counter to unexpectedly drop to 0:
+ * - Normally anchors at real today (`getDefaultAppDate()`).
+ * - If the user has recorded future-dated check-ins / holiday protections (e.g., before 2027-01-19 previewing
+ *   2027-02-04..06), anchors at the latest active check-in/protection date so their live progress is accurately shown.
+ */
+function resolveGlobalStreakAnchor(checkIns: Record<string, DayCheckIn>): string {
+  const defaultToday = getDefaultAppDate();
+  let latestActive = defaultToday;
+  for (const [dateStr, rec] of Object.entries(checkIns)) {
+    if (!rec || dateStr < PLAN_MIN_DATE || dateStr > PLAN_MAX_DATE) continue;
+    const isActive =
+      rec.completedSubjects.length >= 1 ||
+      ((dateStr === CHUXI_DATE || dateStr === CHUNJIE_DATE) && Boolean(rec.flexProtected));
+    if (isActive && dateStr > latestActive) {
+      latestActive = dateStr;
+    }
+  }
+  return latestActive;
+}
+
 class StarlightAppStore {
   private state: StarlightAppState;
   private listeners = new Set<Listener>();
@@ -58,8 +81,29 @@ class StarlightAppStore {
   private companionTapIndex = -1;
   private companionBounceNonce = 0;
 
+  // Cached streak to avoid recomputing 3x per commit
+  private cachedCheckInsRef: Record<string, DayCheckIn> | null = null;
+  private cachedAnchorDate = '';
+  private cachedStreak: StreakSummary | null = null;
+
   constructor() {
     this.state = loadAppState();
+  }
+
+  private getStreakFor(checkIns: Record<string, DayCheckIn>): StreakSummary {
+    const anchor = resolveGlobalStreakAnchor(checkIns);
+    if (
+      this.cachedStreak &&
+      this.cachedCheckInsRef === checkIns &&
+      this.cachedAnchorDate === anchor
+    ) {
+      return this.cachedStreak;
+    }
+    const computed = computeStreak(checkIns, anchor);
+    this.cachedCheckInsRef = checkIns;
+    this.cachedAnchorDate = anchor;
+    this.cachedStreak = computed;
+    return computed;
   }
 
   subscribe(listener: Listener): () => void {
@@ -71,7 +115,7 @@ class StarlightAppStore {
 
   getSnapshot(): AppSnapshot {
     const plan = resolveDayPlan(this.state.selectedDate, this.state.modePreference);
-    const streak = computeStreak(this.state.checkIns, this.state.selectedDate);
+    const streak = this.getStreakFor(this.state.checkIns);
     return {
       state: this.state,
       plan,
@@ -84,27 +128,38 @@ class StarlightAppStore {
   }
 
   private commit(nextState: StarlightAppState, options?: { sparkle?: boolean; toast?: string }): void {
-    const prevStreak = computeStreak(this.state.checkIns, this.state.selectedDate);
+    const prevStreak = this.getStreakFor(this.state.checkIns);
     this.state = nextState;
-    saveAppState(this.state);
+    const saved = saveAppState(this.state);
 
     if (options?.sparkle) {
       this.sparkleNonce += 1;
     }
 
-    const nextStreak = computeStreak(this.state.checkIns, this.state.selectedDate);
+    const nextStreak = this.getStreakFor(this.state.checkIns);
     const newlyUnlocked = nextStreak.badges.filter(
       (b) => b.unlocked && !prevStreak.badges.find((pb) => pb.id === b.id && pb.unlocked)
     );
 
-    if (newlyUnlocked.length > 0) {
-      this.sparkleNonce += 1;
-      this.setToast(`🎉 解锁新勋章：${newlyUnlocked.map((b) => `${b.icon} ${b.title}`).join('、')}！`);
+    const toastParts: string[] = [];
+    if (!saved) {
+      toastParts.push('⚠️ 本地存储写入失败（空间已满或无痕模式受限），请尽快导出 JSON 备份！');
     } else if (options?.toast) {
-      this.setToast(options.toast);
+      toastParts.push(options.toast);
     }
 
-    this.emit();
+    if (newlyUnlocked.length > 0) {
+      this.sparkleNonce += 1;
+      toastParts.push(
+        `🎉 解锁新勋章：${newlyUnlocked.map((b) => `${b.icon} ${b.title}`).join('、')}！`
+      );
+    }
+
+    if (toastParts.length > 0) {
+      this.setToast(toastParts.join(' ｜ '));
+    }
+
+    this.emit(nextStreak);
   }
 
   private setToast(msg: string): void {
@@ -115,14 +170,29 @@ class StarlightAppStore {
     this.toastTimer = setTimeout(() => {
       this.toastMessage = null;
       this.emit();
-    }, 3200);
+    }, 3600);
   }
 
-  private emit(): void {
-    const snap = this.getSnapshot();
+  private emit(precomputedStreak?: StreakSummary): void {
+    const plan = resolveDayPlan(this.state.selectedDate, this.state.modePreference);
+    const streak = precomputedStreak ?? this.getStreakFor(this.state.checkIns);
+    const snap: AppSnapshot = {
+      state: this.state,
+      plan,
+      streak,
+      toastMessage: this.toastMessage,
+      sparkleNonce: this.sparkleNonce,
+      companionTapIndex: this.companionTapIndex,
+      companionBounceNonce: this.companionBounceNonce,
+    };
     for (const listener of this.listeners) {
       listener(snap);
     }
+  }
+
+  showNotice(msg: string): void {
+    this.setToast(msg);
+    this.emit();
   }
 
   setSelectedDate(dateStr: string): void {
@@ -160,8 +230,8 @@ class StarlightAppStore {
     });
   }
 
-  toggleSubject(subjectId: SubjectId): void {
-    const date = this.state.selectedDate;
+  toggleSubject(subjectId: SubjectId, targetDate: string = this.state.selectedDate): void {
+    const date = clampPlanDate(targetDate);
     const prevDone = this.state.checkIns[date]?.completedSubjects.includes(subjectId) ?? false;
     const nextState = toggleSubjectCheckIn(this.state, date, subjectId);
     const plan = resolveDayPlan(date, nextState.modePreference);
@@ -201,19 +271,23 @@ class StarlightAppStore {
     });
   }
 
-  recordFocusSession(minutes: number, quickSubjectId?: SubjectId): void {
-    let nextState = addFocusMinutes(this.state, this.state.selectedDate, minutes);
+  recordFocusSession(
+    minutes: number,
+    quickSubjectId?: SubjectId,
+    targetDate: string = this.state.selectedDate
+  ): void {
+    const safeDate = clampPlanDate(targetDate);
+    let nextState = addFocusMinutes(this.state, safeDate, minutes);
     if (quickSubjectId) {
       const alreadyDone =
-        nextState.checkIns[this.state.selectedDate]?.completedSubjects.includes(quickSubjectId) ??
-        false;
+        nextState.checkIns[safeDate]?.completedSubjects.includes(quickSubjectId) ?? false;
       if (!alreadyDone) {
-        nextState = toggleSubjectCheckIn(nextState, this.state.selectedDate, quickSubjectId);
+        nextState = toggleSubjectCheckIn(nextState, safeDate, quickSubjectId);
       }
     }
     this.commit(nextState, {
       sparkle: true,
-      toast: `⏱️ 专注 ${minutes} 分钟达成！已记入星光能量～`,
+      toast: `⏱️ 专注 ${minutes} 分钟达成（记入 ${safeDate}）！已转化为星光能量～`,
     });
   }
 
@@ -225,12 +299,17 @@ class StarlightAppStore {
     });
   }
 
-  saveMockScore(record: MockScoreRecord): void {
+  saveMockScore(record: MockScoreRecord): boolean {
     const nextState = upsertMockScore(this.state, record);
+    if (nextState === this.state) {
+      this.showNotice('⚠️ 模考日期需在计划范围（2027-01-19 至 2030-06-30）内，且分数不能为空。');
+      return false;
+    }
     this.commit(nextState, {
       sparkle: true,
       toast: `📝 已保存 ${record.label} 模考成绩记录！`,
     });
+    return true;
   }
 
   saveRecordingLog(entry: RecordingLogEntry): void {
@@ -273,6 +352,7 @@ class StarlightAppStore {
   resetAllData(): void {
     const fresh = createDefaultState();
     fresh.selectedDate = this.state.selectedDate || PLAN_MIN_DATE;
+    fresh.activeNav = this.state.activeNav;
     this.companionTapIndex = -1;
     this.commit(fresh, { toast: '已重置全部本地打卡记录。' });
   }

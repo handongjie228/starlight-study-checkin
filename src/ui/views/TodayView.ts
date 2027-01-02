@@ -3,9 +3,21 @@ import { renderDateNavigator } from '../components/DateNavigator';
 import { renderSubjectTaskList } from '../components/SubjectTaskList';
 import { appStore, escapeHtml, type AppSnapshot } from '../state/appStore';
 
+// Preserve unsaved capsule drafts across re-renders (e.g. ticking a subject or tapping companion)
+const unsavedCapsuleDrafts = new Map<string, string>();
+
 export function renderTodayView(container: HTMLElement, snap: AppSnapshot): () => void {
   const { plan, state } = snap;
-  const existingNote = state.checkIns[plan.date]?.note ?? '';
+  const savedNote = state.checkIns[plan.date]?.note ?? '';
+  const displayNote = unsavedCapsuleDrafts.has(plan.date)
+    ? (unsavedCapsuleDrafts.get(plan.date) ?? '')
+    : savedNote;
+
+  // Capture focus/cursor if user was actively typing in the capsule input
+  const prevInput = container.querySelector<HTMLInputElement>('[data-testid="capsule-note-input"]');
+  const wasFocused = Boolean(prevInput && document.activeElement === prevInput);
+  const selStart = wasFocused ? prevInput?.selectionStart ?? null : null;
+  const selEnd = wasFocused ? prevInput?.selectionEnd ?? null : null;
 
   container.innerHTML = `
     <div class="view-container">
@@ -27,7 +39,7 @@ export function renderTodayView(container: HTMLElement, snap: AppSnapshot): () =
             class="text-input"
             data-testid="capsule-note-input"
             placeholder="例如：高数第8章向量积方向搞清啦！/ 给 2030 年的自己：今天稳稳向前一步～"
-            value="${escapeHtml(existingNote)}"
+            value="${escapeHtml(displayNote)}"
             aria-label="今日复盘或时间胶囊寄语"
             style="flex:1;min-width:220px;"
           />
@@ -61,8 +73,24 @@ export function renderTodayView(container: HTMLElement, snap: AppSnapshot): () =
   const noteInput = container.querySelector<HTMLInputElement>('[data-testid="capsule-note-input"]');
   const saveBtn = container.querySelector<HTMLButtonElement>('[data-testid="capsule-save-btn"]');
 
+  if (noteInput && wasFocused) {
+    noteInput.focus();
+    if (selStart !== null && selEnd !== null) {
+      try {
+        noteInput.setSelectionRange(selStart, selEnd);
+      } catch {
+        // Ignore selection errors
+      }
+    }
+  }
+
+  noteInput?.addEventListener('input', () => {
+    unsavedCapsuleDrafts.set(plan.date, noteInput.value);
+  });
+
   const handleSave = () => {
     if (noteInput) {
+      unsavedCapsuleDrafts.delete(plan.date);
       appStore.saveDayNote(noteInput.value, plan.date);
     }
   };

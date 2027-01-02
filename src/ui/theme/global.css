@@ -25,7 +25,6 @@ body {
     radial-gradient(circle at 12% 10%, rgba(143, 168, 255, 0.14) 0, transparent 30%),
     radial-gradient(circle at 88% 12%, rgba(255, 168, 207, 0.16) 0, transparent 28%),
     radial-gradient(circle at 52% 92%, rgba(182, 155, 255, 0.12) 0, transparent 34%);
-  background-attachment: fixed;
 }
 
 button,
@@ -80,6 +79,8 @@ textarea:focus-visible {
   max-width: 100%;
   overflow-x: hidden;
   padding-top: var(--safe-top);
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
 }
 
 .app-nav {
@@ -94,6 +95,7 @@ textarea:focus-visible {
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
   z-index: 30;
 }
 
@@ -1135,7 +1137,7 @@ textarea:focus-visible {
     width: 100%;
     height: auto;
     min-height: calc(var(--nav-mobile-height) + var(--safe-bottom));
-    padding: 6px 8px calc(6px + var(--safe-bottom));
+    padding: 6px calc(8px + var(--safe-right)) calc(6px + var(--safe-bottom)) calc(8px + var(--safe-left));
     border-right: none;
     border-top: var(--border-soft);
     box-shadow: 0 -4px 18px rgba(46, 43, 79, 0.08);

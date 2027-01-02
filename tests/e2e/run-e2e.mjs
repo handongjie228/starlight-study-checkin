@@ -284,10 +284,38 @@ async function verifySubpathStaticHosting(browser, subpathUrl) {
     });
     assert.equal(swStatus, 200, 'Expected ./sw.js to return 200 under subpath');
 
+    // P1-1 & P2-7 regression: wait for SW ready on FIRST visit, verify hashed JS/CSS precached,
+    // go immediately offline and reload -> MUST NOT white-screen or throw MIME errors!
+    const cachedAssets = await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      const keys = await caches.keys();
+      const urls = [];
+      for (const k of keys) {
+        const c = await caches.open(k);
+        const reqs = await c.keys();
+        for (const req of reqs) urls.push(req.url);
+      }
+      return urls;
+    });
+    assert.ok(
+      cachedAssets.some((u) => /\/assets\/index-[^/]+\.js$/.test(u)),
+      `Expected SW precache to include hashed JS bundle on first load, got: ${JSON.stringify(cachedAssets)}`
+    );
+    assert.ok(
+      cachedAssets.some((u) => /\/assets\/index-[^/]+\.css$/.test(u)),
+      `Expected SW precache to include hashed CSS bundle on first load, got: ${JSON.stringify(cachedAssets)}`
+    );
+
+    await context.setOffline(true);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-testid="companion-card"]', { timeout: 8000 });
+    await page.waitForSelector('[data-testid="task-card-gaoshu"]', { timeout: 8000 });
+    await context.setOffline(false);
+
     assert.deepEqual(failedRequests, [], `Subpath 4xx/5xx responses: ${failedRequests.join('; ')}`);
     assert.deepEqual(consoleErrors, [], `Subpath console errors: ${consoleErrors.join('; ')}`);
     assert.deepEqual(pageErrors, [], `Subpath page errors: ${pageErrors.join('; ')}`);
-    console.log('[e2e] Subpath static hosting PASSED!');
+    console.log('[e2e] Subpath static hosting & first-visit offline reload PASSED!');
   } finally {
     await context.close();
   }
@@ -472,9 +500,15 @@ async function verifyViewportAcceptance(browser, appUrl, viewportName, contextOp
     const xpBeforeNote = Number(xpAfterFeb6Text?.match(/\d+/)?.[0] ?? NaN);
     assert.ok(Number.isFinite(xpBeforeNote), `Expected numeric XP before note, got: ${xpAfterFeb6Text}`);
 
-    // 6. Save Time Capsule / Reflection Note (+5 XP)
+    // 6. P1-3 regression: unsaved capsule draft survives tapping companion & toggling speaking micro
     const sampleNote = `${viewportName} 新春轻学打卡不断线`;
     await page.fill('[data-testid="capsule-note-input"]', sampleNote);
+    await page.click('[data-action="tap-companion"]');
+    assert.equal(
+      await page.inputValue('[data-testid="capsule-note-input"]'),
+      sampleNote,
+      'Unsaved capsule note must survive tapping companion'
+    );
     await page.click('[data-testid="capsule-save-btn"]');
     await page.waitForFunction(
       (expectedXp) => {
@@ -486,15 +520,44 @@ async function verifyViewportAcceptance(browser, appUrl, viewportName, contextOp
     );
     const xpBeforeReload = await page.textContent('[data-testid="starlight-xp"]');
 
-    // 7. Navigate through Calendar, Growth (Badges), and Settings views
+    // P1-2 regression: browsing a future date (2027-06-12) keeps global streak = 2 (never drops to 0!)
+    await selectDate(page, '2027-06-12');
+    const streakWhileBrowsingFuture = await page.textContent('[data-testid="streak-days"]');
+    assert.ok(
+      streakWhileBrowsingFuture && /\b2\b|2\s*天/.test(streakWhileBrowsingFuture),
+      `Expected global streak 2 to stay stable when browsing 2027-06-12, got: ${streakWhileBrowsingFuture}`
+    );
+
+    // P1-4 regression: focus timer keeps running across switching tabs (Today -> Calendar -> Today)
+    await page.click('[data-action="toggle-focus"]');
+    assert.ok((await page.textContent('[data-action="toggle-focus"]'))?.includes('暂停'));
+
+    // 7. Navigate through Calendar, Growth (Badges + Mock Score + Recording), and Settings (Export/Import/Reset)
     await clickVisibleNav(page, 'calendar');
     await assertNoHorizontalOverflow(page, `${viewportName} calendar`);
+
+    // P2-5 regression: 2027-06-12 calendar cell renders all 4 stacked markers (🎯📝🛡️) without truncating
+    const june12Badges = await page.textContent('[data-cal-date="2027-06-12"] .cal-day-badges');
+    assert.ok(
+      june12Badges && june12Badges.includes('🎯') && june12Badges.includes('📝') && june12Badges.includes('🛡️'),
+      `Expected 2027-06-12 cell to include exam+mock+escort markers, got: ${june12Badges}`
+    );
 
     await clickVisibleNav(page, 'growth');
     await page.waitForSelector('[data-testid="badges-grid"]');
     const badgesText = await page.textContent('[data-testid="badges-grid"]');
     assert.ok(badgesText && badgesText.includes('初星启航'), 'Expected first_star badge in badges grid');
     assert.ok(badgesText && badgesText.includes('除夕守岁星'), 'Expected chuxi_guardian badge in badges grid');
+
+    // P2-7: submit mock score & toggle recording milestone
+    await page.fill('[data-form="mock-score"] input[name="label"]', 'CET-6 模考 1');
+    await page.fill('[data-form="mock-score"] input[name="score"]', '588');
+    await page.click('[data-testid="mock-score-submit-btn"]');
+    await page.waitForFunction(() =>
+      (document.querySelector('[data-testid="mock-scores-list"]')?.textContent || '').includes('588')
+    );
+    await page.click('[data-toggle-recording="1"]');
+    assert.ok((await page.textContent('[data-toggle-recording="1"]'))?.includes('已存档'));
     await assertNoHorizontalOverflow(page, `${viewportName} growth`);
 
     await clickVisibleNav(page, 'settings');
@@ -502,8 +565,31 @@ async function verifyViewportAcceptance(browser, appUrl, viewportName, contextOp
     await page.waitForSelector('[data-testid="import-backup-input"]');
     await assertNoHorizontalOverflow(page, `${viewportName} settings`);
 
-    // 8. Reload page and verify persistence!
+    // P2-7: export backup JSON, reset (P3-8: stays on settings!), then re-import backup and verify data restored
+    const downloadPromise = page.waitForEvent('download');
+    await page.click('[data-testid="export-backup-btn"]');
+    const download = await downloadPromise;
+    const backupFilePath = await download.path();
+    assert.ok(backupFilePath, 'Expected backup JSON download path');
+
+    await page.click('[data-action="request-reset"]');
+    await page.click('[data-action="confirm-reset"]');
+    // P3-8: must remain on settings tab after reset
+    await page.waitForSelector('[data-testid="export-backup-btn"]');
+
+    await page.setInputFiles('[data-testid="import-backup-input"]', backupFilePath);
+    await page.waitForFunction(() =>
+      (document.querySelector('.starlight-toast')?.textContent || '').includes('成功合并导入')
+    );
+
+    // 8. Return to Today (verify focus timer is STILL running!), reload, and verify persistence!
     await clickVisibleNav(page, 'today');
+    assert.ok(
+      (await page.textContent('[data-action="toggle-focus"]'))?.includes('暂停'),
+      'Focus timer must remain running after returning from other tabs'
+    );
+    await page.click('[data-action="toggle-focus"]'); // pause cleanly before reload
+
     await selectDate(page, '2027-02-06');
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForSelector('[data-testid="companion-card"]');
@@ -555,11 +641,13 @@ async function main() {
     await verifySubpathStaticHosting(browser, subpathUrl);
     await verifyViewportAcceptance(browser, previewUrl, 'desktop', {
       viewport: { width: 1280, height: 800 },
+      acceptDownloads: true,
     });
     await verifyViewportAcceptance(browser, previewUrl, 'mobile', {
       viewport: { width: 390, height: 844 },
       hasTouch: true,
       isMobile: true,
+      acceptDownloads: true,
     });
 
     console.log('[e2e] All PWA subpath + desktop + mobile E2E checks PASSED!');

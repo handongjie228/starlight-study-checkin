@@ -1,4 +1,4 @@
-const CACHE_NAME = 'starlight-checkin-v1';
+const CACHE_NAME = 'starlight-checkin-v2';
 const APP_SHELL_URLS = [
   './',
   './index.html',
@@ -12,24 +12,24 @@ const APP_SHELL_URLS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(APP_SHELL_URLS).catch(() => undefined);
-    })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL_URLS))
   );
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME)
+            .map((key) => caches.delete(key))
+        )
       )
-    )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
@@ -58,10 +58,14 @@ self.addEventListener('fetch', (event) => {
           if (response && response.ok && response.type === 'basic') {
             const shellClone = response.clone();
             const reqClone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              void cache.put('./index.html', shellClone);
-              void cache.put(request, reqClone);
-            });
+            event.waitUntil(
+              caches.open(CACHE_NAME).then((cache) =>
+                Promise.all([
+                  cache.put('./index.html', shellClone),
+                  cache.put(request, reqClone),
+                ])
+              )
+            );
           }
           return response;
         })
@@ -72,18 +76,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate for same-origin static assets (./assets/*, icons, etc.)
+  // Stale-while-revalidate for same-origin static assets (./assets/*, icons, etc.).
+  // NEVER return index.html for failed non-navigation assets (prevents MIME mismatch white-screen).
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)
         .then((response) => {
           if (response && response.ok && response.type === 'basic') {
             const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+            event.waitUntil(
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, clone))
+            );
           }
           return response;
         })
-        .catch(() => cached || caches.match('./index.html'));
+        .catch(() => cached || Response.error());
 
       if (cached) {
         event.waitUntil(networkFetch.catch(() => undefined));

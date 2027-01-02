@@ -36,6 +36,7 @@ export type NavTab = 'today' | 'calendar' | 'growth' | 'settings';
 export interface StarlightAppState {
   version: 1;
   selectedDate: string;
+  lastOpenedDay?: string;       // 本地自然日 'YYYY-MM-DD'，跨天打开时自动归位到真实今日
   modePreference: ModePreference;
   checkIns: Record<string, DayCheckIn>;
   mockScores: Record<string, MockScoreRecord>;

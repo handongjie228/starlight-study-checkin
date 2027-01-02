@@ -1,9 +1,23 @@
-import { STARLIGHT_ISLAND_URL } from '../../data';
 import type { SubjectDailyTask, SubjectId } from '../../types/plan';
 import { appStore, escapeHtml, type AppSnapshot } from '../state/appStore';
 
+function buildExternalHref(
+  task: SubjectDailyTask,
+  planDate: string,
+  speakingMicroActive: boolean
+): string {
+  const baseUrl = task.externalLink?.url ?? '';
+  if (!baseUrl) return '';
+  if (task.subjectId !== 'speaking') return baseUrl;
+  const sep = baseUrl.includes('?') ? '&' : '?';
+  return `${baseUrl}${sep}from=checkin&date=${encodeURIComponent(planDate)}${
+    speakingMicroActive ? '&micro=1' : ''
+  }`;
+}
+
 function renderSingleTaskCard(
   task: SubjectDailyTask,
+  planDate: string,
   isChecked: boolean,
   speakingMicroActive: boolean,
   spanFull: boolean
@@ -102,31 +116,48 @@ function renderSingleTaskCard(
       </div>
 
       ${
-        task.subjectId === 'speaking'
+        task.subjectId === 'speaking' || task.externalLink
           ? `
           <div class="speaking-controls-row">
-            <button
-              type="button"
-              class="pill-btn ${speakingMicroActive ? 'active-chip' : 'blush'}"
-              data-testid="speaking-micro-toggle"
-              aria-pressed="${speakingMicroActive ? 'true' : 'false'}"
-            >
-              ${speakingMicroActive ? '✨ 已开启 5 分钟微习惯版（点击收起）' : '⚡ 切换 5 分钟微习惯版（四选一）'}
-            </button>
+            ${
+              task.subjectId === 'speaking'
+                ? `
+                <button
+                  type="button"
+                  class="pill-btn ${speakingMicroActive ? 'active-chip' : 'blush'}"
+                  data-testid="speaking-micro-toggle"
+                  aria-pressed="${speakingMicroActive ? 'true' : 'false'}"
+                >
+                  ${speakingMicroActive ? '✨ 已开启 5 分钟微习惯版（点击收起）' : '⚡ 切换 5 分钟微习惯版（四选一）'}
+                </button>
+              `
+                : ''
+            }
 
-            <a
-              href="${STARLIGHT_ISLAND_URL}"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="pill-btn mint"
-              data-testid="speaking-island-link"
-            >
-              🏝️ 前往星光英语岛实战 ↗
-            </a>
+            ${
+              task.externalLink
+                ? `
+                <a
+                  href="${escapeHtml(buildExternalHref(task, planDate, speakingMicroActive))}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="pill-btn mint"
+                  data-testid="${task.subjectId === 'speaking' ? 'speaking-island-link' : `external-link-${task.subjectId}`}"
+                >
+                  🏝️ ${escapeHtml(task.externalLink.label)}
+                </a>
+              `
+                : ''
+            }
           </div>
+          ${
+            task.subjectId === 'speaking'
+              ? `<div style="font-size:0.78rem;color:var(--ink-secondary);margin-top:4px;">💡 跳转「星光英语岛」练完口语后，别忘了切回本页点击右上角「完成打卡」点亮今日星光～</div>`
+              : ''
+          }
 
           ${
-            speakingMicroActive && task.microOptions
+            task.subjectId === 'speaking' && speakingMicroActive && task.microOptions
               ? `
               <div class="micro-options-box" aria-label="5分钟微习惯四选一方案">
                 ${task.microOptions
@@ -204,6 +235,7 @@ export function renderSubjectTaskList(container: HTMLElement, snap: AppSnapshot)
         .map((task) =>
           renderSingleTaskCard(
             task,
+            plan.date,
             completedList.includes(task.subjectId),
             speakingMicroActive,
             task.subjectId === 'speaking'

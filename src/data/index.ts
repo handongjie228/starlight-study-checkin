@@ -98,7 +98,7 @@ export const SUBJECT_METAS: Record<SubjectId, SubjectMeta> = {
 export const GAOSHU_MOCK_DATES: Record<string, string> = {
   '2027-06-05': '高数模拟 1（定位卷 · 目标 ≥85）',
   '2027-06-08': '高数模拟 2（目标 ≥90）',
-  '2027-06-12': '高数模拟 3（目标 93–95）',
+  '2027-06-12': '高数模拟 3（目标 93–95｜与 CET-6 正考同日，建议提前至 06-11 或延后至 06-13 错峰完成）',
   '2027-06-24': '高数最后全真卷（全仿真定型）',
 };
 
@@ -142,6 +142,7 @@ export const LINALG_CHAPTER_TESTS: Record<string, string> = {
   '2027-03-28': '第6章章测收官与复盘（六章全收官！）',
   '2027-04-17': '线代期中/阶段闭卷自测（目标88+）',
   '2027-04-18': '线代阶段自测复盘',
+  '2027-06-27': '线代考前预演 / 期末考试窗口',
 };
 
 export const CET6_MOCK_DATES: Record<string, string> = {
@@ -195,7 +196,8 @@ export const QUICK_KEY_DATES: QuickKeyDate[] = [
   { date: '2027-06-06', label: '06/06 线代模考1', category: 'mock', subjectId: 'linalg', detail: '线代错峰模拟 1（定位卷）' },
   { date: '2027-06-08', label: '06/08 高数模考2', category: 'mock', subjectId: 'gaoshu', detail: '高数模拟 2（目标 90+）+ 线代护航' },
   { date: '2027-06-10', label: '06/10 线代模考2', category: 'mock', subjectId: 'linalg', detail: '线代错峰模拟 2（目标 90+）' },
-  { date: '2027-06-12', label: '06/12 六级&高数3', category: 'exam', subjectId: 'cet6', detail: 'CET-6 笔试正考 + 高数模拟 3 + 线代/口语护航' },
+  { date: '2027-06-11', label: '06/11 六级前护航', category: 'escort', subjectId: 'speaking', detail: 'CET-6 考前 1 天 · 口语自动护航轻听/可全休' },
+  { date: '2027-06-12', label: '06/12 六级&高数3', category: 'exam', subjectId: 'cet6', detail: 'CET-6 笔试正考 + 高数模拟 3（建议错峰）+ 线代/口语护航' },
   { date: '2027-06-15', label: '06/15 线代模考3', category: 'mock', subjectId: 'linalg', detail: '线代错峰模拟 3（目标 93–95）' },
   { date: '2027-06-22', label: '06/22 线代全真', category: 'mock', subjectId: 'linalg', detail: '线代最后全真卷（错峰）' },
   { date: '2027-06-24', label: '06/24 高数全真', category: 'mock', subjectId: 'gaoshu', detail: '高数最后全真卷 + 线代护航' },

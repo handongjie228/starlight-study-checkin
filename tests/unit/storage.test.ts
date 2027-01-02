@@ -158,7 +158,7 @@ test('exportBackupJson and parseAndMergeBackup merge union without losing existi
   assert.equal(missingCheckIns.ok, false);
 });
 
-test('saveAppState swallows storage quota/private-mode exceptions without crashing', () => {
+test('saveAppState returns boolean status and never throws on storage quota/private-mode exceptions', () => {
   const failingStorage: StorageLike = {
     getItem() {
       return null;
@@ -167,6 +167,94 @@ test('saveAppState swallows storage quota/private-mode exceptions without crashi
       throw new Error('QuotaExceededError');
     },
   };
+  const okStorage = new MemoryStorage();
   const state = createDefaultState(new Date(2027, 0, 19, 10, 0, 0));
-  assert.doesNotThrow(() => saveAppState(state, failingStorage));
+  assert.equal(saveAppState(state, okStorage), true);
+  assert.equal(saveAppState(state, failingStorage), false);
+});
+
+test('P1-2: loadAppState preserves selectedDate on same-day reload and auto-resets to today on next calendar day', () => {
+  const storage = new MemoryStorage();
+  const day1 = new Date(2027, 0, 20, 9, 0, 0);
+  const day2 = new Date(2027, 0, 21, 8, 30, 0);
+
+  let state = createDefaultState(day1);
+  state.selectedDate = '2027-02-05';
+  saveAppState(state, storage, day1);
+
+  const sameDayReload = loadAppState(storage, day1);
+  assert.equal(sameDayReload.selectedDate, '2027-02-05');
+
+  const nextDayOpen = loadAppState(storage, day2);
+  assert.equal(nextDayOpen.selectedDate, '2027-01-21');
+});
+
+test('P1-5: backup merge preserves completed recordingLogs/newer mockScores and rejects out-of-range/invalid dates', () => {
+  let localState = createDefaultState(new Date(2027, 1, 20, 10, 0, 0));
+  localState = upsertRecordingLog(localState, {
+    milestoneId: 1,
+    done: true,
+    improvement: '本地最新录音感悟',
+    updatedAt: '2027-02-20T10:00:00.000Z',
+  });
+  localState = upsertMockScore(localState, {
+    id: 'mock-1',
+    subjectId: 'cet6',
+    date: '2027-02-01',
+    label: 'CET-6 模考 1',
+    score: '590',
+    updatedAt: '2027-02-20T10:00:00.000Z',
+  });
+
+  const staleBackup = JSON.stringify({
+    app: 'starlight_study_checkin',
+    version: 1,
+    exportedAt: '2027-02-01T10:00:00.000Z',
+    state: {
+      checkIns: {
+        '2026-12-31': { date: '2026-12-31', completedSubjects: ['gaoshu'] }, // out of range
+        '2027-02-29': { date: '2027-02-29', completedSubjects: ['gaoshu'] }, // invalid leap date
+        '2027-01-25': { date: '2027-01-25', completedSubjects: ['wps'] },
+      },
+      mockScores: {
+        'mock-1': {
+          id: 'mock-1',
+          subjectId: 'cet6',
+          date: '2027-02-01',
+          label: 'CET-6 模考 1',
+          score: '540',
+          updatedAt: '2027-02-01T10:00:00.000Z',
+        },
+        'mock-bad': {
+          id: 'mock-bad',
+          subjectId: 'wps',
+          date: '2027-02-29',
+          label: '无效日期',
+          score: '99',
+          updatedAt: '2027-02-28T10:00:00.000Z',
+        },
+      },
+      recordingLogs: {
+        1: {
+          milestoneId: 1,
+          done: false,
+          improvement: '较旧空白或旧文本',
+          updatedAt: '2027-01-20T10:00:00.000Z',
+        },
+      },
+    },
+  });
+
+  const merged = parseAndMergeBackup(staleBackup, localState);
+  assert.equal(merged.ok, true);
+  if (merged.ok) {
+    assert.equal(merged.importedDays, 1);
+    assert.equal(merged.state.checkIns['2026-12-31'], undefined);
+    assert.equal(merged.state.checkIns['2027-02-29'], undefined);
+    assert.deepEqual(merged.state.checkIns['2027-01-25']?.completedSubjects, ['wps']);
+    assert.equal(merged.state.mockScores['mock-1']?.score, '590');
+    assert.equal(merged.state.mockScores['mock-bad'], undefined);
+    assert.equal(merged.state.recordingLogs[1]?.done, true);
+    assert.equal(merged.state.recordingLogs[1]?.improvement, '本地最新录音感悟');
+  }
 });

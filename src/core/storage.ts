@@ -1,4 +1,4 @@
-import { CHUXI_DATE, CHUNJIE_DATE, SUBJECT_ORDER } from '../data';
+import { CHUXI_DATE, CHUNJIE_DATE, PLAN_MAX_DATE, PLAN_MIN_DATE, SUBJECT_ORDER } from '../data';
 import type { ModePreference, SubjectId } from '../types/plan';
 import type {
   DayCheckIn,
@@ -7,7 +7,7 @@ import type {
   RecordingLogEntry,
   StarlightAppState,
 } from '../types/state';
-import { clampPlanDate, getDefaultAppDate, isValidDateStr } from './calendar';
+import { clampPlanDate, formatYMD, getDefaultAppDate, isValidDateStr } from './calendar';
 
 export const STORAGE_KEY = 'starlight_study_checkin_v1';
 
@@ -48,8 +48,22 @@ function isValidNavTab(value: unknown): value is NavTab {
   );
 }
 
+function isDateInPlanRange(date: string): boolean {
+  return isValidDateStr(date) && date >= PLAN_MIN_DATE && date <= PLAN_MAX_DATE;
+}
+
+function getLocalWallDate(now: Date = new Date()): string {
+  return formatYMD(now.getFullYear(), now.getMonth() + 1, now.getDate());
+}
+
+function parseIsoMillis(iso: string | undefined): number {
+  if (!iso) return 0;
+  const ts = Date.parse(iso);
+  return Number.isFinite(ts) ? ts : 0;
+}
+
 function sanitizeDayCheckIn(date: string, raw: unknown): DayCheckIn | null {
-  if (!isValidDateStr(date) || !raw || typeof raw !== 'object') return null;
+  if (!isDateInPlanRange(date) || !raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
   const rawSubjects = Array.isArray(obj.completedSubjects) ? obj.completedSubjects : [];
   const completedSubjects = Array.from(new Set(rawSubjects.filter(isValidSubjectId)));
@@ -73,10 +87,76 @@ function sanitizeDayCheckIn(date: string, raw: unknown): DayCheckIn | null {
   };
 }
 
+function sanitizeMockScore(fallbackId: string, raw: unknown): MockScoreRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim() : fallbackId.trim();
+  if (
+    !id ||
+    !isValidSubjectId(r.subjectId) ||
+    typeof r.date !== 'string' ||
+    !isDateInPlanRange(r.date) ||
+    typeof r.score !== 'string' ||
+    !r.score.trim()
+  ) {
+    return null;
+  }
+  return {
+    id,
+    subjectId: r.subjectId,
+    date: r.date,
+    label: typeof r.label === 'string' && r.label.trim() ? r.label.trim() : id,
+    score: r.score.trim(),
+    errorCodes: typeof r.errorCodes === 'string' && r.errorCodes.trim() ? r.errorCodes.trim() : undefined,
+    note: typeof r.note === 'string' && r.note.trim() ? r.note.trim() : undefined,
+    updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : new Date(0).toISOString(),
+  };
+}
+
+function sanitizeRecordingLog(key: string, raw: unknown): RecordingLogEntry | null {
+  const idNum = Number(key);
+  if (!Number.isInteger(idNum) || idNum < 1 || idNum > 8 || !raw || typeof raw !== 'object') {
+    return null;
+  }
+  const r = raw as Record<string, unknown>;
+  return {
+    milestoneId: idNum,
+    done: Boolean(r.done),
+    pauseCount: typeof r.pauseCount === 'string' ? r.pauseCount : undefined,
+    fluencyRating: typeof r.fluencyRating === 'string' ? r.fluencyRating : undefined,
+    flaw: typeof r.flaw === 'string' ? r.flaw : undefined,
+    improvement: typeof r.improvement === 'string' ? r.improvement : undefined,
+    updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : new Date(0).toISOString(),
+  };
+}
+
+function mergeRecordingLog(
+  existing: RecordingLogEntry | undefined,
+  incoming: RecordingLogEntry
+): RecordingLogEntry {
+  if (!existing) return incoming;
+  const incomingNewer = parseIsoMillis(incoming.updatedAt) >= parseIsoMillis(existing.updatedAt);
+  const pickStr = (a?: string, b?: string): string | undefined => {
+    const first = incomingNewer ? b : a;
+    const second = incomingNewer ? a : b;
+    return first && first.trim().length > 0 ? first : second;
+  };
+  return {
+    milestoneId: existing.milestoneId,
+    done: Boolean(existing.done || incoming.done),
+    pauseCount: pickStr(existing.pauseCount, incoming.pauseCount),
+    fluencyRating: pickStr(existing.fluencyRating, incoming.fluencyRating),
+    flaw: pickStr(existing.flaw, incoming.flaw),
+    improvement: pickStr(existing.improvement, incoming.improvement),
+    updatedAt: incomingNewer ? incoming.updatedAt : existing.updatedAt,
+  };
+}
+
 export function createDefaultState(now: Date = new Date()): StarlightAppState {
   return {
     version: 1,
     selectedDate: getDefaultAppDate(now),
+    lastOpenedDay: getLocalWallDate(now),
     modePreference: 'auto',
     checkIns: {},
     mockScores: {},
@@ -90,6 +170,7 @@ export function loadAppState(
   now: Date = new Date()
 ): StarlightAppState {
   const fallback = createDefaultState(now);
+  const todayWall = getLocalWallDate(now);
   if (!storage) return fallback;
 
   try {
@@ -109,54 +190,34 @@ export function loadAppState(
     const mockScores: Record<string, MockScoreRecord> = {};
     if (parsed.mockScores && typeof parsed.mockScores === 'object') {
       for (const [id, rec] of Object.entries(parsed.mockScores as Record<string, unknown>)) {
-        if (rec && typeof rec === 'object') {
-          const r = rec as Record<string, unknown>;
-          if (
-            typeof r.id === 'string' &&
-            isValidSubjectId(r.subjectId) &&
-            typeof r.date === 'string' &&
-            typeof r.score === 'string'
-          ) {
-            mockScores[id] = {
-              id: r.id,
-              subjectId: r.subjectId,
-              date: r.date,
-              label: typeof r.label === 'string' ? r.label : r.id,
-              score: r.score,
-              errorCodes: typeof r.errorCodes === 'string' ? r.errorCodes : undefined,
-              note: typeof r.note === 'string' ? r.note : undefined,
-              updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : new Date(0).toISOString(),
-            };
-          }
-        }
+        const clean = sanitizeMockScore(id, rec);
+        if (clean) mockScores[clean.id] = clean;
       }
     }
 
     const recordingLogs: Record<number, RecordingLogEntry> = {};
     if (parsed.recordingLogs && typeof parsed.recordingLogs === 'object') {
       for (const [k, rec] of Object.entries(parsed.recordingLogs as Record<string, unknown>)) {
-        const idNum = Number(k);
-        if (Number.isInteger(idNum) && idNum >= 1 && idNum <= 8 && rec && typeof rec === 'object') {
-          const r = rec as Record<string, unknown>;
-          recordingLogs[idNum] = {
-            milestoneId: idNum,
-            done: Boolean(r.done),
-            pauseCount: typeof r.pauseCount === 'string' ? r.pauseCount : undefined,
-            fluencyRating: typeof r.fluencyRating === 'string' ? r.fluencyRating : undefined,
-            flaw: typeof r.flaw === 'string' ? r.flaw : undefined,
-            improvement: typeof r.improvement === 'string' ? r.improvement : undefined,
-            updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : new Date(0).toISOString(),
-          };
-        }
+        const clean = sanitizeRecordingLog(k, rec);
+        if (clean) recordingLogs[clean.milestoneId] = clean;
       }
     }
 
+    // Preserve selectedDate on same-day reload; auto-reset to real today when opened on a new calendar day.
+    const savedOpenedDay =
+      typeof parsed.lastOpenedDay === 'string' && isValidDateStr(parsed.lastOpenedDay)
+        ? parsed.lastOpenedDay
+        : undefined;
+    const isSameDay = savedOpenedDay === todayWall;
+    const resolvedSelectedDate =
+      isSameDay && typeof parsed.selectedDate === 'string'
+        ? clampPlanDate(parsed.selectedDate)
+        : fallback.selectedDate;
+
     return {
       version: 1,
-      selectedDate:
-        typeof parsed.selectedDate === 'string'
-          ? clampPlanDate(parsed.selectedDate)
-          : fallback.selectedDate,
+      selectedDate: resolvedSelectedDate,
+      lastOpenedDay: todayWall,
       modePreference: isValidModePreference(parsed.modePreference)
         ? parsed.modePreference
         : 'auto',
@@ -174,13 +235,19 @@ export function loadAppState(
 
 export function saveAppState(
   state: StarlightAppState,
-  storage: StorageLike | null = getDefaultStorage()
-): void {
-  if (!storage) return;
+  storage: StorageLike | null = getDefaultStorage(),
+  now: Date = new Date()
+): boolean {
+  if (!storage) return false;
   try {
-    storage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const payload: StarlightAppState = {
+      ...state,
+      lastOpenedDay: state.lastOpenedDay ?? getLocalWallDate(now),
+    };
+    storage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    return true;
   } catch {
-    /* ignore quota/private-mode errors */
+    return false;
   }
 }
 
@@ -321,11 +388,13 @@ export function upsertMockScore(
   state: StarlightAppState,
   record: MockScoreRecord
 ): StarlightAppState {
+  const clean = sanitizeMockScore(record.id, record);
+  if (!clean) return state;
   return {
     ...state,
     mockScores: {
       ...state.mockScores,
-      [record.id]: record,
+      [clean.id]: clean,
     },
   };
 }
@@ -423,25 +492,11 @@ export function parseAndMergeBackup(
       for (const [id, rawMock] of Object.entries(
         candidateState.mockScores as Record<string, unknown>
       )) {
-        if (rawMock && typeof rawMock === 'object') {
-          const r = rawMock as Record<string, unknown>;
-          if (
-            typeof r.id === 'string' &&
-            isValidSubjectId(r.subjectId) &&
-            typeof r.date === 'string' &&
-            typeof r.score === 'string'
-          ) {
-            mergedMockScores[id] = {
-              id: r.id,
-              subjectId: r.subjectId,
-              date: r.date,
-              label: typeof r.label === 'string' ? r.label : r.id,
-              score: r.score,
-              errorCodes: typeof r.errorCodes === 'string' ? r.errorCodes : undefined,
-              note: typeof r.note === 'string' ? r.note : undefined,
-              updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : new Date().toISOString(),
-            };
-          }
+        const clean = sanitizeMockScore(id, rawMock);
+        if (!clean) continue;
+        const existing = mergedMockScores[clean.id];
+        if (!existing || parseIsoMillis(clean.updatedAt) >= parseIsoMillis(existing.updatedAt)) {
+          mergedMockScores[clean.id] = clean;
         }
       }
     }
@@ -453,19 +508,12 @@ export function parseAndMergeBackup(
       for (const [k, rawLog] of Object.entries(
         candidateState.recordingLogs as Record<string, unknown>
       )) {
-        const idNum = Number(k);
-        if (Number.isInteger(idNum) && idNum >= 1 && idNum <= 8 && rawLog && typeof rawLog === 'object') {
-          const r = rawLog as Record<string, unknown>;
-          mergedRecordings[idNum] = {
-            milestoneId: idNum,
-            done: Boolean(r.done),
-            pauseCount: typeof r.pauseCount === 'string' ? r.pauseCount : undefined,
-            fluencyRating: typeof r.fluencyRating === 'string' ? r.fluencyRating : undefined,
-            flaw: typeof r.flaw === 'string' ? r.flaw : undefined,
-            improvement: typeof r.improvement === 'string' ? r.improvement : undefined,
-            updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : new Date().toISOString(),
-          };
-        }
+        const clean = sanitizeRecordingLog(k, rawLog);
+        if (!clean) continue;
+        mergedRecordings[clean.milestoneId] = mergeRecordingLog(
+          mergedRecordings[clean.milestoneId],
+          clean
+        );
       }
     }
 

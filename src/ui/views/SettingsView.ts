@@ -2,6 +2,11 @@ import { STARLIGHT_ISLAND_URL, SUBJECT_METAS, SUBJECT_ORDER } from '../../data';
 import { appStore, escapeHtml, type AppSnapshot } from '../state/appStore';
 
 let confirmResetPending = false;
+let iosGuideExpanded = true;
+
+export function resetSettingsConfirmState(): void {
+  confirmResetPending = false;
+}
 
 export function renderSettingsView(container: HTMLElement, snap: AppSnapshot): void {
   const { state, streak } = snap;
@@ -37,7 +42,7 @@ export function renderSettingsView(container: HTMLElement, snap: AppSnapshot): v
       </section>
 
       <section class="sketch-card">
-        <details open>
+        <details data-ios-guide-details ${iosGuideExpanded ? 'open' : ''}>
           <summary style="cursor:pointer;font-weight:900;font-size:1.05rem;min-height:44px;display:flex;align-items:center;">
             📱 iPhone Safari「添加到主屏幕」3 步指引（变身独立全屏 App）
           </summary>
@@ -165,5 +170,11 @@ export function renderSettingsView(container: HTMLElement, snap: AppSnapshot): v
     ?.addEventListener('click', () => {
       confirmResetPending = false;
       appStore.resetAllData();
+    });
+
+  container
+    .querySelector<HTMLDetailsElement>('[data-ios-guide-details]')
+    ?.addEventListener('toggle', (e) => {
+      iosGuideExpanded = (e.currentTarget as HTMLDetailsElement).open;
     });
 }

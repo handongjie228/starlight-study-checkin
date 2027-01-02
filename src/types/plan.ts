@@ -135,6 +135,7 @@ export interface SpeakingRecordingMilestone {
   date: string;
   targetLevel: string;
   prompt: string;
+  milestoneNote?: string;
 }
 
 export interface SubjectMeta {

@@ -239,3 +239,44 @@ test('regression: 2027-03-26 WPS prep resolves as escort (not holiday) and linal
   assert.equal(dayText.includes('<strong>') || dayText.includes('</strong>'), false);
   assert.equal(weekText.includes('<strong>') || weekText.includes('</strong>'), false);
 });
+
+test('P2 & P3 audit regressions: 06-12 stagger note, unified light_guard durations, CET-6 dedup/final badge, 06-27 symmetry, 06-11 escort, uniform recording prompts', () => {
+  // P2-1: 2027-06-12 Gaoshu Mock 3 warns about CET-6 exam clash
+  const gaoshuJune12 = getTask('2027-06-12', 'gaoshu');
+  assert.ok(gaoshuJune12.fields.some((f) => f.label === '错峰提醒'));
+
+  // P2-6: light_guard updates recommendedDuration across ALL 5 subjects (including winter WPS)
+  const lightWinter = resolveDayPlan('2027-01-25', 'light_guard');
+  for (const subj of ['gaoshu', 'linalg', 'cet6', 'wps', 'speaking'] as const) {
+    const task = lightWinter.tasks.find((t) => t.subjectId === subj);
+    assert.ok(
+      task && /减压|保底|微习惯|护航/.test(task.recommendedDuration),
+      `Expected light_guard reduced duration for ${subj}, got: ${task?.recommendedDuration}`
+    );
+  }
+
+  // P3-4: CET-6 never renders duplicated "X · X" video index and labels final stage accurately
+  const allCet6Dates = listDateRange('2027-01-19', '2027-06-12');
+  for (const d of allCet6Dates) {
+    const cet6 = getTask(d, 'cet6');
+    const vidField = cet6.fields.find((f) => f.label === '视频索引');
+    assert.ok(vidField);
+    assert.equal(vidField.value.includes('错题 · 错题'), false, `Duplicated vidDesc on ${d}`);
+    assert.equal(vidField.value.includes('CET-6 · CET-6'), false, `Duplicated vidDesc on ${d}`);
+  }
+  assert.ok(getTask('2027-06-06', 'cet6').subBadge?.includes('考前收口'));
+
+  // P3-5: 2027-06-27 marks both gaoshu and linalg with exam tag
+  assert.ok(getTask('2027-06-27', 'gaoshu').specialTags.some((t) => t.type === 'exam'));
+  assert.ok(getTask('2027-06-27', 'linalg').specialTags.some((t) => t.type === 'exam'));
+
+  // P3-6: 2027-06-11 speaking escort + weekly Saturday mini-test markers
+  assert.equal(getCalendarDayMarkers('2027-06-11').hasEscort, true);
+  assert.equal(getCalendarDayMarkers('2027-02-20').hasChapterTest, true);
+
+  // P3-7: All 8 recording milestones keep uniform English prompt + separate Chinese milestoneNote
+  for (const m of SPEAKING_RECORDING_MILESTONES) {
+    assert.ok(m.prompt.startsWith('Introduce yourself'), `Expected English prompt on milestone #${m.id}`);
+    assert.ok(m.milestoneNote && m.milestoneNote.length > 0, `Expected milestoneNote on milestone #${m.id}`);
+  }
+});

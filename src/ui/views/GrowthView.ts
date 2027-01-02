@@ -1,6 +1,23 @@
-import { SPEAKING_RECORDING_MILESTONES, SUBJECT_METAS } from '../../data';
+import {
+  PLAN_MAX_DATE,
+  PLAN_MIN_DATE,
+  SPEAKING_RECORDING_MILESTONES,
+  SUBJECT_METAS,
+} from '../../data';
 import type { SubjectId } from '../../types/plan';
 import { appStore, escapeHtml, type AppSnapshot } from '../state/appStore';
+
+// Preserve unsaved drafts across re-renders so clicking one item never wipes another form's input
+const growthNoteDrafts = new Map<string, string>();
+const recordingNoteDrafts = new Map<number, string>();
+interface MockFormDraft {
+  subjectId: SubjectId;
+  date: string;
+  label: string;
+  score: string;
+  errorCodes: string;
+}
+let mockFormDraft: MockFormDraft | null = null;
 
 export function renderGrowthView(container: HTMLElement, snap: AppSnapshot): void {
   const { state, streak } = snap;
@@ -10,6 +27,18 @@ export function renderGrowthView(container: HTMLElement, snap: AppSnapshot): voi
     .sort((a, b) => (a.date < b.date ? 1 : -1));
 
   const mockEntries = Object.values(state.mockScores).sort((a, b) => (a.date < b.date ? 1 : -1));
+
+  const displayGrowthNote = growthNoteDrafts.has(state.selectedDate)
+    ? (growthNoteDrafts.get(state.selectedDate) ?? '')
+    : (state.checkIns[state.selectedDate]?.note ?? '');
+
+  const draftMock: MockFormDraft = mockFormDraft ?? {
+    subjectId: 'cet6',
+    date: state.selectedDate,
+    label: '',
+    score: '',
+    errorCodes: '',
+  };
 
   container.innerHTML = `
     <div class="view-container">
@@ -62,7 +91,7 @@ export function renderGrowthView(container: HTMLElement, snap: AppSnapshot): voi
               class="text-input"
               data-growth-note-input
               placeholder="给 ${state.selectedDate} 补记一条时间胶囊寄语…"
-              value="${escapeHtml(state.checkIns[state.selectedDate]?.note ?? '')}"
+              value="${escapeHtml(displayGrowthNote)}"
             />
             <button type="button" class="pill-btn primary" data-action="save-growth-note">
               💾 保存到 ${state.selectedDate}
@@ -95,22 +124,22 @@ export function renderGrowthView(container: HTMLElement, snap: AppSnapshot): voi
           <form data-form="mock-score" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
               <select name="subjectId" class="text-input" aria-label="模考科目">
-                <option value="gaoshu">${SUBJECT_METAS.gaoshu.shortName}</option>
-                <option value="linalg">${SUBJECT_METAS.linalg.shortName}</option>
-                <option value="cet6" selected>${SUBJECT_METAS.cet6.shortName}</option>
-                <option value="wps">${SUBJECT_METAS.wps.shortName}</option>
+                <option value="gaoshu" ${draftMock.subjectId === 'gaoshu' ? 'selected' : ''}>${SUBJECT_METAS.gaoshu.shortName}</option>
+                <option value="linalg" ${draftMock.subjectId === 'linalg' ? 'selected' : ''}>${SUBJECT_METAS.linalg.shortName}</option>
+                <option value="cet6" ${draftMock.subjectId === 'cet6' ? 'selected' : ''}>${SUBJECT_METAS.cet6.shortName}</option>
+                <option value="wps" ${draftMock.subjectId === 'wps' ? 'selected' : ''}>${SUBJECT_METAS.wps.shortName}</option>
               </select>
-              <input type="date" name="date" class="text-input" value="${state.selectedDate}" aria-label="模考日期" />
+              <input type="date" name="date" class="text-input" min="${PLAN_MIN_DATE}" max="${PLAN_MAX_DATE}" value="${escapeHtml(draftMock.date)}" aria-label="模考日期" />
             </div>
             <div style="display:grid;grid-template-columns:1.2fr 0.8fr;gap:8px;">
-              <input type="text" name="label" class="text-input" placeholder="如：CET-6 模考 1 / 高数模拟 2" required />
-              <input type="text" name="score" class="text-input" placeholder="分数 如 565 / 92" required />
+              <input type="text" name="label" class="text-input" value="${escapeHtml(draftMock.label)}" placeholder="如：CET-6 模考 1 / 高数模拟 2" required />
+              <input type="text" name="score" class="text-input" value="${escapeHtml(draftMock.score)}" placeholder="分数 如 565 / 92" required />
             </div>
-            <input type="text" name="errorCodes" class="text-input" placeholder="错因编码（如：V词汇 / L听力 / C计算失误）" />
-            <button type="submit" class="pill-btn mint">➕ 记录这次模考成绩</button>
+            <input type="text" name="errorCodes" class="text-input" value="${escapeHtml(draftMock.errorCodes)}" placeholder="错因编码（如：V词汇 / L听力 / C计算失误）" />
+            <button type="submit" class="pill-btn mint" data-testid="mock-score-submit-btn">➕ 记录这次模考成绩</button>
           </form>
 
-          <div style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;">
+          <div style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;" data-testid="mock-scores-list">
             ${
               mockEntries.length === 0
                 ? `<div class="task-field-row">暂无模考记录。在模考日完成后把成绩记下来，小星帮你见证曲线攀升！</div>`
@@ -139,6 +168,9 @@ export function renderGrowthView(container: HTMLElement, snap: AppSnapshot): voi
           ${SPEAKING_RECORDING_MILESTONES.map((ms) => {
             const log = state.recordingLogs[ms.id];
             const isDone = Boolean(log?.done);
+            const noteVal = recordingNoteDrafts.has(ms.id)
+              ? (recordingNoteDrafts.get(ms.id) ?? '')
+              : (log?.improvement ?? '');
             return `
               <div class="milestone-item ${isDone ? 'done' : ''}">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
@@ -149,7 +181,12 @@ export function renderGrowthView(container: HTMLElement, snap: AppSnapshot): voi
                     data-toggle-recording="${ms.id}"
                   >${isDone ? '✅ 已存档' : '○ 标记完成'}</button>
                 </div>
-                <div style="font-size:0.82rem;color:var(--ink-secondary);">${escapeHtml(ms.prompt)}</div>
+                <div class="en-text" style="font-size:0.82rem;font-weight:700;color:var(--brand-indigo);">${escapeHtml(ms.prompt)}</div>
+                ${
+                  ms.milestoneNote
+                    ? `<div style="font-size:0.8rem;color:var(--ink-secondary);">${escapeHtml(ms.milestoneNote)}</div>`
+                    : ''
+                }
                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                   <input
                     type="text"
@@ -157,7 +194,7 @@ export function renderGrowthView(container: HTMLElement, snap: AppSnapshot): voi
                     style="flex:1;min-width:160px;"
                     data-rec-note="${ms.id}"
                     placeholder="记录卡顿次数/流畅度/进步点…"
-                    value="${escapeHtml(log?.improvement ?? '')}"
+                    value="${escapeHtml(noteVal)}"
                   />
                   <button type="button" class="pill-btn" data-save-rec-note="${ms.id}">保存感悟</button>
                 </div>
@@ -169,11 +206,18 @@ export function renderGrowthView(container: HTMLElement, snap: AppSnapshot): voi
     </div>
   `;
 
+  const growthInput = container.querySelector<HTMLInputElement>('[data-growth-note-input]');
+  growthInput?.addEventListener('input', () => {
+    growthNoteDrafts.set(state.selectedDate, growthInput.value);
+  });
+
   container
     .querySelector<HTMLButtonElement>('[data-action="save-growth-note"]')
     ?.addEventListener('click', () => {
-      const inp = container.querySelector<HTMLInputElement>('[data-growth-note-input]');
-      if (inp) appStore.saveDayNote(inp.value, state.selectedDate);
+      if (growthInput) {
+        growthNoteDrafts.delete(state.selectedDate);
+        appStore.saveDayNote(growthInput.value, state.selectedDate);
+      }
     });
 
   container.querySelectorAll<HTMLButtonElement>('[data-jump-note-date]').forEach((btn) => {
@@ -186,7 +230,22 @@ export function renderGrowthView(container: HTMLElement, snap: AppSnapshot): voi
     });
   });
 
-  container.querySelector<HTMLFormElement>('[data-form="mock-score"]')?.addEventListener('submit', (e) => {
+  const mockForm = container.querySelector<HTMLFormElement>('[data-form="mock-score"]');
+  const captureMockDraft = () => {
+    if (!mockForm) return;
+    const fd = new FormData(mockForm);
+    mockFormDraft = {
+      subjectId: String(fd.get('subjectId') ?? 'cet6') as SubjectId,
+      date: String(fd.get('date') ?? state.selectedDate),
+      label: String(fd.get('label') ?? ''),
+      score: String(fd.get('score') ?? ''),
+      errorCodes: String(fd.get('errorCodes') ?? ''),
+    };
+  };
+  mockForm?.addEventListener('input', captureMockDraft);
+  mockForm?.addEventListener('change', captureMockDraft);
+
+  mockForm?.addEventListener('submit', (e) => {
     e.preventDefault();
     const form = e.currentTarget as HTMLFormElement;
     const fd = new FormData(form);
@@ -196,7 +255,7 @@ export function renderGrowthView(container: HTMLElement, snap: AppSnapshot): voi
     const score = String(fd.get('score') ?? '').trim();
     const errorCodes = String(fd.get('errorCodes') ?? '').trim();
     if (!label || !score) return;
-    appStore.saveMockScore({
+    const ok = appStore.saveMockScore({
       id: `${subjectId}_${date}_${Date.now()}`,
       subjectId,
       date,
@@ -205,6 +264,18 @@ export function renderGrowthView(container: HTMLElement, snap: AppSnapshot): voi
       ...(errorCodes ? { errorCodes } : {}),
       updatedAt: new Date().toISOString(),
     });
+    if (ok) {
+      mockFormDraft = null;
+    }
+  });
+
+  container.querySelectorAll<HTMLInputElement>('[data-rec-note]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const id = Number(inp.dataset.recNote);
+      if (Number.isInteger(id)) {
+        recordingNoteDrafts.set(id, inp.value);
+      }
+    });
   });
 
   container.querySelectorAll<HTMLButtonElement>('[data-toggle-recording]').forEach((btn) => {
@@ -212,6 +283,7 @@ export function renderGrowthView(container: HTMLElement, snap: AppSnapshot): voi
       const id = Number(btn.dataset.toggleRecording);
       const prev = state.recordingLogs[id];
       const inp = container.querySelector<HTMLInputElement>(`[data-rec-note="${id}"]`);
+      recordingNoteDrafts.delete(id);
       appStore.saveRecordingLog({
         milestoneId: id,
         done: !prev?.done,
@@ -226,6 +298,7 @@ export function renderGrowthView(container: HTMLElement, snap: AppSnapshot): voi
       const id = Number(btn.dataset.saveRecNote);
       const prev = state.recordingLogs[id];
       const inp = container.querySelector<HTMLInputElement>(`[data-rec-note="${id}"]`);
+      recordingNoteDrafts.delete(id);
       appStore.saveRecordingLog({
         milestoneId: id,
         done: prev?.done ?? true,
